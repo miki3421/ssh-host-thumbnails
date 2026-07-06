@@ -2,7 +2,7 @@
   "name": "ssh-host-thumbnails",
   "displayName": "SSH Host Thumbnails",
   "description": "Shows SSH hosts from ~/.ssh/config as thumbnails and connects the current VS Code window to a selected host.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "local",
   "license": "MIT",
   "engines": {

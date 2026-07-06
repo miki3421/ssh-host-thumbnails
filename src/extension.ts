@@ -12,12 +12,16 @@ interface SshHost {
   port?: string;
   identityFile?: string;
   source: string;
+  isFavorite?: boolean;
 }
 
+const favoriteHostsKey = 'favoriteHosts';
 const openPanels = new Set<HostsPanel>();
 let activeProvider: HostsViewProvider | undefined;
+let extensionContext: vscode.ExtensionContext;
 
 export function activate(context: vscode.ExtensionContext) {
+  extensionContext = context;
   activeProvider = new HostsViewProvider(context.extensionUri);
 
   context.subscriptions.push(
@@ -117,6 +121,12 @@ function registerMessageHandler(webview: vscode.Webview) {
   webview.onDidReceiveMessage(async (message: { command?: string; host?: string }) => {
     if (message.command === 'connect' && message.host) {
       await connectToHost(message.host);
+      return;
+    }
+
+    if (message.command === 'toggleFavorite' && message.host) {
+      await toggleFavorite(message.host);
+      await refreshAllHostsViews();
       return;
     }
 
@@ -225,6 +235,36 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
       background: var(--vscode-button-hoverBackground);
     }
 
+    .searchRow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .search {
+      width: 100%;
+      min-height: 34px;
+      box-sizing: border-box;
+      border: 1px solid var(--vscode-input-border, transparent);
+      border-radius: 4px;
+      color: var(--vscode-input-foreground);
+      background: var(--vscode-input-background);
+      padding: 6px 10px;
+      font: inherit;
+      outline: none;
+    }
+
+    .search:focus {
+      border-color: var(--vscode-focusBorder);
+    }
+
+    .count {
+      color: var(--vscode-descriptionForeground);
+      white-space: nowrap;
+      font-size: 12px;
+    }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -243,9 +283,9 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
 
     .thumb {
       display: grid;
-      grid-template-columns: 42px 1fr;
+      grid-template-columns: 42px 1fr 32px;
       gap: 10px;
-      align-items: center;
+      align-items: start;
       padding: 14px;
       border-bottom: 1px solid var(--vscode-panel-border);
     }
@@ -260,6 +300,30 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
       background: color-mix(in srgb, var(--vscode-textLink-foreground) 16%, transparent);
       font-size: 20px;
       font-weight: 700;
+    }
+
+    .favorite {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      color: var(--vscode-descriptionForeground);
+      background: transparent;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .favorite:hover {
+      color: var(--vscode-foreground);
+      background: var(--vscode-toolbar-hoverBackground);
+    }
+
+    .favorite.isFavorite {
+      color: var(--vscode-charts-yellow);
     }
 
     .title {
@@ -318,6 +382,7 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
     }
 
     .empty,
+    .noResults,
     .error {
       padding: 14px;
       border: 1px solid var(--vscode-panel-border);
@@ -329,6 +394,10 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
     .error {
       color: var(--vscode-errorForeground);
     }
+
+    .hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -336,11 +405,45 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
     <h1>SSH Hosts</h1>
     <button class="refresh" type="button" title="Refresh" aria-label="Refresh" data-command="refresh">↻</button>
   </header>
+  <div class="searchRow">
+    <input id="searchInput" class="search" type="search" placeholder="Search hosts" autocomplete="off" spellcheck="false">
+    <span id="count" class="count"></span>
+  </div>
   ${errorState}
   ${emptyState}
-  <main class="grid">${cards}</main>
+  <section id="noResults" class="noResults hidden">No hosts match your search.</section>
+  <main id="grid" class="grid">${cards}</main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    const searchInput = document.getElementById('searchInput');
+    const count = document.getElementById('count');
+    const noResults = document.getElementById('noResults');
+    const cards = Array.from(document.querySelectorAll('.card'));
+    const previousState = vscode.getState() || {};
+
+    if (typeof previousState.query === 'string') {
+      searchInput.value = previousState.query;
+    }
+
+    function applyFilter() {
+      const query = searchInput.value.trim().toLowerCase();
+      let visible = 0;
+
+      for (const card of cards) {
+        const matches = !query || card.dataset.search.includes(query);
+        card.classList.toggle('hidden', !matches);
+        if (matches) {
+          visible += 1;
+        }
+      }
+
+      count.textContent = cards.length ? visible + '/' + cards.length : '';
+      noResults.classList.toggle('hidden', visible > 0 || cards.length === 0);
+      vscode.setState({ query });
+    }
+
+    searchInput.addEventListener('input', applyFilter);
+    applyFilter();
 
     document.addEventListener('click', (event) => {
       const button = event.target.closest('button[data-command]');
@@ -361,6 +464,17 @@ function createHtml(nonce: string, csp: string, hosts: SshHost[], error?: string
 function renderHostCard(host: SshHost) {
   const destination = host.hostName ?? host.alias;
   const glyph = host.alias.slice(0, 2).toUpperCase();
+  const favoriteClass = host.isFavorite ? ' favorite isFavorite' : ' favorite';
+  const favoriteIcon = host.isFavorite ? '★' : '☆';
+  const favoriteLabel = host.isFavorite ? 'Remove favorite' : 'Add favorite';
+  const searchableText = [
+    host.alias,
+    host.hostName,
+    host.user,
+    host.port,
+    host.identityFile,
+    path.basename(host.source)
+  ].filter(Boolean).join(' ').toLowerCase();
   const detailRows: Array<[string, string | undefined]> = [
     ['User', host.user],
     ['Port', host.port],
@@ -372,13 +486,14 @@ function renderHostCard(host: SshHost) {
     .map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value ?? '')}</dd>`)
     .join('');
 
-  return `<article class="card">
+  return `<article class="card" data-search="${escapeAttribute(searchableText)}">
     <div class="thumb">
       <div class="glyph" aria-hidden="true">${escapeHtml(glyph)}</div>
       <div>
         <h2 class="title">${escapeHtml(host.alias)}</h2>
         <div class="subtitle">${escapeHtml(destination)}</div>
       </div>
+      <button class="${favoriteClass}" type="button" title="${favoriteLabel}" aria-label="${favoriteLabel}" data-command="toggleFavorite" data-host="${escapeAttribute(host.alias)}">${favoriteIcon}</button>
     </div>
     <dl>${details}</dl>
     <div class="actions">
@@ -391,6 +506,7 @@ async function readSshHosts() {
   const configPath = getConfigPath();
   const hosts = await parseConfigFile(configPath, new Set());
   const excludeWildcardHosts = getExtensionConfig().get<boolean>('excludeWildcardHosts', true);
+  const favorites = getFavoriteHosts();
   const unique = new Map<string, SshHost>();
 
   for (const host of hosts) {
@@ -399,11 +515,36 @@ async function readSshHosts() {
     }
 
     if (!unique.has(host.alias)) {
-      unique.set(host.alias, host);
+      unique.set(host.alias, {
+        ...host,
+        isFavorite: favorites.has(host.alias)
+      });
     }
   }
 
-  return [...unique.values()].sort((left, right) => left.alias.localeCompare(right.alias));
+  return [...unique.values()].sort((left, right) => {
+    if (left.isFavorite !== right.isFavorite) {
+      return left.isFavorite ? -1 : 1;
+    }
+
+    return left.alias.localeCompare(right.alias);
+  });
+}
+
+async function toggleFavorite(hostAlias: string) {
+  const favorites = getFavoriteHosts();
+
+  if (favorites.has(hostAlias)) {
+    favorites.delete(hostAlias);
+  } else {
+    favorites.add(hostAlias);
+  }
+
+  await extensionContext.globalState.update(favoriteHostsKey, [...favorites].sort());
+}
+
+function getFavoriteHosts() {
+  return new Set(extensionContext.globalState.get<string[]>(favoriteHostsKey, []));
 }
 
 async function parseConfigFile(filePath: string, visited: Set<string>): Promise<SshHost[]> {

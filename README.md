@@ -8,7 +8,11 @@ VS Code extension that reads hosts from `~/.ssh/config`, shows them as thumbnail
 2. Run `npm install`.
 3. Press `F5` in VS Code to launch the extension host.
 4. Open the `SSH Hosts` activity bar view or run `SSH Hosts: Show Thumbnails`.
-5. Click `Connect` on a host card.
+5. Use the search field to filter hosts by alias, destination, user, port, key, or source file.
+6. Click the star on a host card to add or remove it from favorites.
+7. Click `Connect` on a host card.
+
+Favorite hosts are stored in VS Code extension storage and are shown before the rest of the host list.
 
 ## Settings
 
