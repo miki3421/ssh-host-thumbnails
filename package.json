@@ -1,0 +1,84 @@
+{
+  "name": "ssh-host-thumbnails",
+  "displayName": "SSH Host Thumbnails",
+  "description": "Shows SSH hosts from ~/.ssh/config as thumbnails and connects the current VS Code window to a selected host.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.92.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:sshHostThumbnails.showHosts",
+    "onView:sshHostThumbnails.hostsView"
+  ],
+  "main": "./out/extension.js",
+  "extensionDependencies": [
+    "ms-vscode-remote.remote-ssh"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "sshHostThumbnails.showHosts",
+        "title": "SSH Hosts: Show Thumbnails",
+        "category": "SSH Hosts"
+      },
+      {
+        "command": "sshHostThumbnails.refreshHosts",
+        "title": "SSH Hosts: Refresh",
+        "category": "SSH Hosts"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sshHostThumbnails",
+          "title": "SSH Hosts",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "sshHostThumbnails": [
+        {
+          "id": "sshHostThumbnails.hostsView",
+          "type": "webview",
+          "name": "Hosts"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "SSH Host Thumbnails",
+      "properties": {
+        "sshHostThumbnails.configPath": {
+          "type": "string",
+          "default": "~/.ssh/config",
+          "description": "Path to the SSH config file to read."
+        },
+        "sshHostThumbnails.remotePath": {
+          "type": "string",
+          "default": "/",
+          "description": "Remote folder path to open after connecting."
+        },
+        "sshHostThumbnails.excludeWildcardHosts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Hide Host entries containing wildcards such as * or ?."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.12",
+    "@types/vscode": "^1.92.0",
+    "typescript": "^5.5.4"
+  }
+}
